@@ -11,6 +11,7 @@ const trustedEvent = { trusted: true };
 const trusted = (event) => Boolean(event && event.trusted);
 const assertTrusted = (event) => { if (!trusted(event)) throw new Error("Untrusted window"); };
 const context = vm.createContext({
+  process: { platform: "darwin" },
   fs: { statSync: (folder) => ({ isDirectory: () => folder === "/project" }) },
   os: { homedir: () => "/home" }, readState: () => saved,
   remember: (changes) => { saved = { ...saved, ...changes }; },

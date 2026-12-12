@@ -82,6 +82,11 @@ def test_main_fails_when_npm_prints_no_json(tmp_path, monkeypatch, capsys):
     assert 'network down' in capsys.readouterr().err
 
 
+def test_npm_command_uses_windows_command_processor_for_npm_cmd():
+    assert audit.npm_command('nt') == [audit.os.environ.get('COMSPEC', 'cmd.exe'), '/d', '/c', 'npm.cmd audit --json']
+    assert audit.npm_command('posix') == ['npm', 'audit', '--json']
+
+
 def test_every_exception_matches_the_locked_versions():
     # A lockfile update that changes an accepted package must revisit its exception.
     locked = json.loads((ROOT / 'desktop/package-lock.json').read_text())

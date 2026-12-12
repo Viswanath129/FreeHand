@@ -29,6 +29,10 @@ let allowedOrigin = null;                             // updated whenever keepSe
 // looked at too. FREEHAND_BIN names the command outright.
 function findFreehand() {
   if (process.env.FREEHAND_BIN) return process.env.FREEHAND_BIN;
+  if (process.platform === "win32") {
+    const wsl = require("./wsl").executable();
+    return fs.existsSync(wsl) ? wsl : null;
+  }
   if (!app.isPackaged) {
     const local = path.join(__dirname, "..", ".venv", process.platform === "win32" ? "Scripts" : "bin",
       process.platform === "win32" ? "freehand.exe" : "freehand");
@@ -75,7 +79,9 @@ function remember(changes) {
 
 const isFolder = (folder) => {
   try {
-    return typeof folder === "string" && fs.statSync(folder).isDirectory();
+    const local = process.platform === "win32" && typeof folder === "string" && folder.startsWith("/")
+      ? require("./wsl").toWindowsPath(folder) : folder;
+    return typeof local === "string" && fs.statSync(local).isDirectory();
   } catch {
     return false;
   }
@@ -91,7 +97,14 @@ const rememberFolder = (folder) => { if (folder === null || isFolder(folder)) re
 function startServer(bin) {
   return new Promise((resolve, reject) => {
     let out = "", err = "";
-    const run = spawn(bin, ["web", "--background"], { cwd: lastFolder(), stdio: ["ignore", "pipe", "pipe"] });
+    const windows = process.platform === "win32";
+    const bundled = app.isPackaged ? path.join(process.resourcesPath || __dirname, "freehand") : null;
+    const resources = bundled && fs.existsSync(path.join(bundled, "freehand"))
+      ? process.resourcesPath || __dirname : null;
+    const args = windows ? require("./wsl").serviceArgs(lastFolder(), resources, app.getVersion())
+      : ["web", "--background"];
+    const run = spawn(bin, args, { cwd: windows ? os.homedir() : lastFolder(),
+      stdio: ["ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => { run.kill();
       reject(new Error("Local service startup timed out (45 seconds).")); }, 45000);
     run.on("error", (error) => { clearTimeout(timer); reject(error); });
@@ -157,8 +170,10 @@ const tell = (name, value) => { if (win) win.webContents.send("command", name, v
 async function pickFolder() {
   const picked = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
   if (picked.canceled || !picked.filePaths.length) return null;
-  rememberFolder(picked.filePaths[0]);
-  return picked.filePaths[0];
+  const folder = process.platform === "win32" ? require("./wsl").toLinuxPath(picked.filePaths[0])
+    : picked.filePaths[0];
+  rememberFolder(folder);
+  return folder;
 }
 
 function buildMenu() {
@@ -290,6 +305,11 @@ function createWindow(url) {
 ipcMain.handle("pick-folder", (event) => { assertTrusted(event); return pickFolder(); });
 ipcMain.handle("last-folder", (event) => { assertTrusted(event); return selectedFolder(); });
 ipcMain.on("folder", (event, folder) => { if (trusted(event)) rememberFolder(folder); });
+ipcMain.on("path-for", (event, file) => {
+  if (!trusted(event) || typeof file !== "string" || !file) { event.returnValue = ""; return; }
+  try { event.returnValue = require("./wsl").toLinuxPath(file); }
+  catch { console.error("Could not convert a selected file path into WSL."); event.returnValue = ""; }
+});
 ipcMain.on("focus", (event) => {                     // a notification of the page was clicked
   if (!trusted(event) || !win) return;
   if (win.isMinimized()) win.restore();
@@ -399,10 +419,11 @@ async function launchWithRecovery() {
         await replayRecovery();
         createWindow(address + (readState().session || ""));
         keepServer(serviceBin);
-        if (!DEVELOPMENT && !SMOKE) setTimeout(() => checkUpdates(), 15000);
+        if (!DEVELOPMENT && !SMOKE && process.platform !== "win32") setTimeout(() => checkUpdates(), 15000);
         return;
       } catch (failure) { error = failure.message; }
-    } else error = "The bundled CLI is missing. Reinstall Freehand, or choose an existing CLI for development.";
+    } else error = process.platform === "win32" ? "WSL2 is required to run the Freehand agent runtime."
+      : "The bundled CLI is missing. Reinstall Freehand, or choose an existing CLI for development.";
     const answer = await dialog.showMessageBox({ type: "error", title: "Freehand recovery",
       message: "The local service could not start",
       detail: error + "\n\nConversations and credentials were not removed.",
@@ -412,28 +433,37 @@ async function launchWithRecovery() {
       const chosen = await dialog.showOpenDialog({ title: "Choose the freehand executable", properties: ["openFile"] });
       if (!chosen.canceled && chosen.filePaths[0]) remember({ cli: chosen.filePaths[0] });
     }
-    if (answer.response === 2) await shell.openPath(process.env.FREEHAND_HOME || path.join(os.homedir(), ".freehand"));
+    if (answer.response === 2) {
+      const folder = process.platform === "win32" ? require("./wsl").dataFolder()
+        : process.env.FREEHAND_HOME || path.join(os.homedir(), ".freehand");
+      await shell.openPath(folder);
+    }
     if (answer.response === 3) await dialog.showMessageBox({ type: "info", message: "Development installation",
-      detail: "Released builds include the CLI. For a source checkout, install it with:\n\n" + INSTALL });
+      detail: (process.platform === "win32"
+        ? "Windows desktop runs Freehand in WSL2 Ubuntu 24.04. Install it there with:\n\n"
+        : "Released builds include the CLI. For a source checkout, install it with:\n\n") + INSTALL });
   }
 }
 ipcMain.handle("file-thumbnail", async (event, file) => {
   if (!trusted(event)) throw new Error("Untrusted window");
   // Ask the OS for a thumbnail, never launch the file or a document application. Unsupported types stay as icons.
+  const wslPath = process.platform === "win32" && typeof file === "string" && file.startsWith("/");
   if (!["darwin", "win32"].includes(process.platform) || typeof file !== "string" || file.includes("\0")
-    || !path.isAbsolute(file) || /^(?:\\\\|\/\/)/.test(file)
+    || (!path.isAbsolute(file) && !wslPath) || /^(?:\\\\|\/\/)/.test(file)
     || !/\.(pdf|xlsx?|ods|docx?|odt|pptx?|odp|pages|numbers|key)$/i.test(file)) return "";
   try {
-    const stat = await fs.promises.stat(file);
+    const local = wslPath ? require("./wsl").toWindowsPath(file) : file;
+    const stat = await fs.promises.stat(local);
     if (!stat.isFile() || stat.size > 64_000_000) return "";
-    const image = await nativeImage.createThumbnailFromPath(file, { width: 320, height: 180 });
+    const image = await nativeImage.createThumbnailFromPath(local, { width: 320, height: 180 });
     return image.isEmpty() ? "" : image.toDataURL();
   } catch { return ""; }
 });
 ipcMain.handle("save-as", async (event, name) => {
   if (!trusted(event)) throw new Error("Untrusted window");
   const result = await dialog.showSaveDialog(win, { defaultPath: path.basename(String(name || "artifact")) });
-  return result.canceled ? null : result.filePath;
+  return result.canceled ? null : process.platform === "win32" ? require("./wsl").toLinuxPath(result.filePath)
+    : result.filePath;
 });
 ipcMain.handle("restart-service", async (event) => {
   if (!trusted(event)) throw new Error("Untrusted window");
@@ -451,6 +481,7 @@ ipcMain.handle("ack-ui-state", (event, changes) => {
 let installedUpdates = null;
 async function checkUpdates() {
   if (DEVELOPMENT) return { message: "Updates are available in installed releases, not development builds." };
+  if (process.platform === "win32") return { message: "Windows ARM updates are not published yet." };
   if (!installedUpdates) {
     const metadata = require("./package.json");
     let packageType = process.env.APPIMAGE ? "AppImage" : "";

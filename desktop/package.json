@@ -12,7 +12,9 @@
     "smoke": "FREEHAND_DESKTOP_SMOKE=1 electron .",
     "app": "npm run bundle:cli && node scripts/dev-app.js",
     "dist": "npm run bundle:cli && electron-builder",
+    "dist:win-arm64": "node scripts/build-win-arm64.js",
     "bundle:cli": "sh scripts/bundle-cli.sh",
+    "test:wsl": "node ../tests/desktop_wsl.js",
     "test:build-deps": "node ../tests/desktop_build_dependencies.js",
     "test:updates": "node ../tests/desktop_updates.js && node ../tests/desktop_release_updates.js"
   },
@@ -25,6 +27,7 @@
     "appId": "com.microsoft.freehand",
     "files": [
       "main.js",
+      "wsl.js",
       "preload.js",
       "package.json",
       "build/icon.png",
@@ -57,6 +60,21 @@
         "rpm"
       ]
     },
+    "win": {
+      "icon": "build/icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["arm64"]
+        }
+      ],
+      "artifactName": "Freehand-${version}-win-arm64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
     "extraResources": [
       {
         "from": "runtime/freehand",
@@ -64,6 +82,10 @@
         "filter": [
           "**/*"
         ]
+      },
+      {
+        "from": "runtime/wsl-start.sh",
+        "to": "wsl-start.sh"
       }
     ],
     "publish": [

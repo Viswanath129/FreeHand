@@ -19,7 +19,12 @@ contextBridge.exposeInMainWorld("freehandDesktop", {
   notify: (title, body, id, look) => ipcRenderer.send("notify", String(title || ""), String(body || ""),
     String(id || ""), { ok: Boolean(look?.ok), dark: Boolean(look?.dark), lang: String(look?.lang || "") }),
   // a file dropped on the page or picked: its path on disk ("" for one that has none, such as pasted data)
-  pathFor: (file) => { try { return webUtils.getPathForFile(file) || ""; } catch { return ""; } },
+  pathFor: (file) => {
+    try {
+      const filePath = webUtils.getPathForFile(file) || "";
+      return process.platform === "win32" && filePath ? ipcRenderer.sendSync("path-for", filePath) || "" : filePath;
+    } catch { return ""; }
+  },
   thumbnailFor: async (file) => {
     try {
       const path = webUtils.getPathForFile(file);

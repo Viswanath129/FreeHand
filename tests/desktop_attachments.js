@@ -57,16 +57,23 @@ vm.runInNewContext(fs.readFileSync(path.join(root, "preload.js"), "utf8"), {
     return {
       contextBridge: { exposeInMainWorld: (_, value) => { bridge = value; } },
       webUtils: { getPathForFile(file) { if (!files.has(file)) throw Error("Not a File"); return files.get(file); } },
-      ipcRenderer: { invoke(channel, ...args) {
-        return handlers.get(channel)({ sender: window.webContents, senderFrame: { url: origin } }, ...args);
-      } },
+      ipcRenderer: {
+        invoke(channel, ...args) {
+          return handlers.get(channel)({ sender: window.webContents, senderFrame: { url: origin } }, ...args);
+        },
+        sendSync(channel, filePath) {
+          assert.equal(channel, "path-for");
+          return filePath.replace(/^([A-Z]):\\/, (_, drive) => `/mnt/${drive.toLowerCase()}/`).replace(/\\/g, "/");
+        },
+      },
     };
   },
 }, { timeout: 1000 });
 const file = {};
 files.set(file, filename("考勤统计-1.xls"));
 (async () => {
-  assert.equal(bridge.pathFor(file), filename("考勤统计-1.xls"));
+  const expectedPath = platform === "win32" ? "/mnt/c/data/考勤统计-1.xls" : filename("考勤统计-1.xls");
+  assert.equal(bridge.pathFor(file), expectedPath);
   assert.equal(await bridge.thumbnailFor(file), platform === "linux" ? "" : png);
   if (platform !== "linux") assert.deepEqual(thumbnails[0], {
     file: filename("考勤统计-1.xls"), size: { width: 320, height: 180 },

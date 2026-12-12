@@ -77,9 +77,11 @@ async function check() {
 
   const main = fs.readFileSync(path.join(__dirname, "..", "desktop", "main.js"), "utf8");
   const accessible = new Set(["/repo/.venv/bin/freehand", "/resources/freehand/freehand", "/installed/freehand"]);
-  const context = vm.createContext({ __dirname: "/repo/desktop", path, os, app: { isPackaged: false },
+  const context = vm.createContext({ __dirname: "/repo/desktop", path: path.posix, os, app: { isPackaged: false },
     process: { env: { PATH: "/installed" }, platform: "darwin", resourcesPath: "/resources" },
-    fs: { constants: { X_OK: 1 }, accessSync(file) { if (!accessible.has(file)) throw new Error("missing"); } },
+    fs: { constants: { X_OK: 1 }, existsSync: () => true,
+      accessSync(file) { if (!accessible.has(file)) throw new Error("missing"); } },
+    require(name) { assert.equal(name, "./wsl"); return { executable: () => "C:\\Windows\\System32\\wsl.exe" }; },
     readState: () => ({}),
   });
   vm.runInContext(main.slice(main.indexOf("function findFreehand()"), main.indexOf("const statePath =")), context);
@@ -94,6 +96,8 @@ async function check() {
   accessible.delete("/repo/.venv/bin/freehand");
   accessible.delete("/resources/freehand/freehand");
   assert.equal(cli(), "/installed/freehand");
+  context.process.platform = "win32";
+  assert.equal(cli(), "C:\\Windows\\System32\\wsl.exe");
 
   let setShortcuts, remembered;
   const shortcuts = vm.createContext({ trusted: () => true, buildMenu() {},

@@ -6,6 +6,7 @@ and expires so that it is looked at again. Standard library only.
 """
 import datetime
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -59,8 +60,13 @@ def problems(report, lock, today, level='moderate'):
     return out
 
 
+def npm_command(platform=os.name):
+    return ([os.environ.get('COMSPEC', 'cmd.exe'), '/d', '/c', 'npm.cmd audit --json']
+            if platform == 'nt' else ['npm', 'audit', '--json'])
+
+
 def main(cwd='.'):
-    run = subprocess.run(['npm', 'audit', '--json'], cwd=cwd, capture_output=True, text=True)
+    run = subprocess.run(npm_command(), cwd=cwd, capture_output=True, text=True)
     try:
         report = json.loads(run.stdout)
     except ValueError:

@@ -27,13 +27,14 @@ These actions use the shared local server API, so they also work in `freehand we
 
 ## Supported platforms
 
-Desktop builds target **macOS (Apple Silicon and Intel)** and **Linux x64**. The release workflow builds on native
-macOS runners and Ubuntu 24.04; Linux packaging produces AppImage, deb and x86_64 RPM files.
+Desktop builds target **macOS (Apple Silicon and Intel)** and **Linux x64**. A local **Windows ARM64 preview**
+can be built as an Electron app; its bundled Linux CLI runs inside WSL2 Ubuntu 24.04. The release workflow builds on
+native macOS runners and Ubuntu 24.04; Linux packaging produces AppImage, deb and x86_64 RPM files.
 RPM packages are intended for Fedora users; the build matrix does not test every Linux distribution.
 Linux ARM64 desktop builds are not covered by the release matrix. **Native Windows: coming soon.**
-The CLI and web interface support macOS and Linux, including Linux under WSL2; WSL2 desktop GUI builds are not a
-release target. The published 0.1.1 macOS previews are ad-hoc signed, not Developer ID signed/notarized;
-install them manually. See the update and release requirements below.
+The CLI and web interface support macOS and Linux, including Linux under WSL2; the Windows desktop shell requires
+WSL2. Windows ARM releases and updates are not yet published. The published 0.1.1 macOS previews are ad-hoc signed,
+not Developer ID signed/notarized; install them manually. See the update and release requirements below.
 
 ## Install the RPM on Fedora
 
@@ -91,6 +92,19 @@ build tools on its Ubuntu x64 runner.
 ```bash
 npm run dist       # dmg and zip on macOS, AppImage, deb and rpm on Linux, in desktop/dist/
 ```
+
+On Windows ARM64, install WSL2 with Ubuntu 24.04 and `uv` in that distribution, then run from PowerShell:
+
+```powershell
+cd desktop
+npm ci
+npm run dist:win-arm64
+```
+
+The command builds the ARM64 Linux CLI in WSL and packages a Windows ARM64 NSIS installer. The installed app
+requires WSL2 Ubuntu 24.04; its first launch copies the bundled CLI into the WSL user's cache. The WSL user's
+Freehand data and credentials remain in that user's `~/.freehand`. This unsigned local preview is not a published
+or auto-updating release.
 
 `build/icon.png` is the logo's square icon, edge to edge, for Linux and Windows. `build/icon-mac.png` is the same
 icon at 824 of 1024 pixels with a soft shadow, the margin every macOS icon has: without it the Dock's icon looks

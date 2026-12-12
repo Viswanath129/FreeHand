@@ -70,12 +70,15 @@ function harness(first) {
         app: { isPackaged: true, getPath: () => "/unused", requestSingleInstanceLock: () => false, quit() {} },
         BrowserWindow: FakeWindow, ipcMain: { on() {}, handle() {} },
       };
-      if (name === "node:fs") return { readFileSync(file) {
-        assert.equal(file, "/unused/state.json");
-        return JSON.stringify({ session: "#session/s1" });
-      } };
+      if (name === "node:fs") return {
+        existsSync: () => false,
+        readFileSync(file) {
+          assert.equal(file, "/unused/state.json");
+          return JSON.stringify({ session: "#session/s1" });
+        },
+      };
       if (name === "node:os") return { homedir: () => "/home" };
-      if (name === "node:path") return path;
+      if (name === "node:path") return path.posix;
       if (name === "./package.json") return { freehandDevelopment: true };
       if (name === "./notice") return { createNotices: () => ({ close() {} }) };
       if (name === "./recovery") return {
